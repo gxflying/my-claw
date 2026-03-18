@@ -1,3 +1,4 @@
+#powered by mimo-CLAW
 # Open CLAW Firmware
 
 > 基于 ESP32 + FreeRTOS 的边缘 AI Agent —— 接入大模型，控制万物。
