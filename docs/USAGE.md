@@ -1,4 +1,4 @@
-# Open CLAW - 使用指南
+# Open CLAW - 使用指南 v1.1
 
 ## 硬件需求
 
@@ -32,6 +32,7 @@ idf.py menuconfig
 - WiFi SSID / Password
 - LLM API Endpoint (默认 OpenAI)
 - MQTT Broker URI
+- 飞书配置（可选）
 
 ### 3. 设置 API Key
 
@@ -77,15 +78,137 @@ idf.py build flash monitor
 {"cmd":"chat","msg":"把灯调暗一点"}
 ```
 
+### 模型切换
+
+```bash
+# 切换到 DeepSeek (provider=1)
+{"cmd":"model","provider":1}
+
+# 切换到通义千问 (provider=2)
+{"cmd":"model","provider":2}
+
+# 切换到 Claude Opus (provider=3)
+{"cmd":"model","provider":3}
+
+# 切换到自定义 OpenAI 兼容 API
+{"cmd":"model","provider":4,"endpoint":"https://your-api.com","model":"your-model-name"}
+
+# 指定模型名称（使用预置供应商的非默认模型）
+{"cmd":"model","provider":1,"model":"deepseek-coder"}
+```
+
+### API Key 管理
+
+```bash
+# 设置通用 API Key (OpenAI)
+{"cmd":"setkey","key":"sk-xxx"}
+
+# 设置 DeepSeek API Key
+{"cmd":"setkey","key":"sk-xxx","provider":1}
+
+# 设置通义千问 API Key
+{"cmd":"setkey","key":"sk-xxx","provider":2}
+
+# 设置 Claude API Key
+{"cmd":"setkey","key":"sk-xxx","provider":3}
+
+# 设置自定义 API Key
+{"cmd":"setkey","key":"sk-xxx","provider":4}
+```
+
+### 飞书配置
+
+```bash
+# 配置飞书应用凭证
+{"cmd":"feishu","app_id":"cli_xxxxx","app_secret":"xxxxxxxxxxxxx"}
+
+# 配置后重启设备以生效
+```
+
 ### 系统命令
 
 ```bash
-# 查询设备状态
+# 查询设备状态（含模型和飞书状态）
 {"cmd":"status"}
-
-# 设置 API Key
-{"cmd":"setkey","key":"sk-xxx"}
 ```
+
+## 多模型支持
+
+### 支持的供应商
+
+| # | 供应商 | API 地址 | 默认模型 | API 格式 |
+|---|--------|----------|----------|----------|
+| 0 | OpenAI | api.openai.com | gpt-4o-mini | OpenAI |
+| 1 | DeepSeek | api.deepseek.com | deepseek-chat | OpenAI |
+| 2 | 通义千问 | dashscope.aliyuncs.com | qwen-plus | OpenAI |
+| 3 | Claude | api.anthropic.com | claude-opus-4 | Anthropic |
+| 4 | 自定义 | 用户指定 | 用户指定 | OpenAI |
+
+### API 兼容性说明
+
+- **OpenAI 兼容格式** (0, 1, 2, 4): 使用标准的 `/v1/chat/completions` 端点，`Authorization: Bearer` 认证
+- **Anthropic 格式** (3): 使用 `/v1/messages` 端点，`x-api-key` header 认证，`anthropic-version: 2023-06-01`
+
+## 飞书集成
+
+### 创建飞书应用
+
+1. 登录 [飞书开放平台](https://open.feishu.cn/)
+2. 创建「企业自建应用」
+3. 记录 `App ID` 和 `App Secret`
+4. 添加「事件订阅」:
+   - 事件类型: `im.message.receive_v1`（接收消息）
+   - 请求地址: `http://<ESP32公网IP>/feishu/webhook`
+5. 添加权限:
+   - `im:message` — 获取与发送单聊、群组消息
+   - `im:message:send_as_bot` — 以应用身份发送消息
+6. 发布应用
+
+### 内网穿透
+
+ESP32 通常在内网，飞书需要公网访问 Webhook。可选方案：
+
+**方案一：路由器端口转发**
+```
+公网 80 → ESP32_IP:80
+```
+
+**方案二：frp 内网穿透**
+```bash
+# frpc.ini
+[feishu-webhook]
+type = tcp
+local_ip = 192.168.1.x  # ESP32 IP
+local_port = 80
+remote_port = 8080
+```
+
+**方案三：ngrok**
+```bash
+ngrok http 192.168.1.x:80
+```
+
+### 飞书控制示例
+
+给 Bot 发送自然语言消息：
+
+| 你说 | LLM 解析 | 执行 |
+|------|----------|------|
+| "开灯" | gpio_set(pin=2, level=1) | GPIO2 HIGH |
+| "关灯" | gpio_set(pin=2, level=0) | GPIO2 LOW |
+| "LED 闪3下" | gpio_blink(pin=2, times=3) | GPIO2 blink |
+| "读温度" | get_sensor(temperature) | 传感器读取 |
+| "调暗一点" | pwm_set(pin=2, duty=64) | PWM 输出 |
+
+### Webhook 事件处理
+
+ESP32 内置 HTTP Server 接收飞书回调：
+
+- `GET /health` — 健康检查
+- `POST /feishu/webhook` — 飞书事件回调
+  - 自动处理 `url_verification`（飞书验证 URL）
+  - 解析 `im.message.receive_v1` 事件
+  - 文本消息 → LLM 队列 → 外设控制 → 飞书回复
 
 ## MQTT 命令
 
@@ -183,10 +306,14 @@ idf.py monitor
 
 # 只看特定模块
 idf.py monitor | grep "llm-client"
+idf.py monitor | grep "feishu-bridge"
 
 # 查看内存使用
 # 在串口中发送: {"cmd":"status"}
 
 # 检查 WiFi 连接
 # 日志中查找 "WiFi 连接成功"
+
+# 检查飞书连接
+# 日志中查找 "飞书认证成功"
 ```

@@ -26,6 +26,8 @@
 
 #include "cmd_parser.h"
 #include "openclaw_types.h"
+#include "llm_client.h"
+#include "feishu_bridge.h"
 
 static const char *TAG = "cmd-parser";
 
@@ -126,15 +128,85 @@ static void process_json_command(const char *json_str)
     } else if (strcmp(cmd_str, "setkey") == 0) {
         /* 设置 API Key */
         cJSON *key = cJSON_GetObjectItem(json, "key");
+        cJSON *provider = cJSON_GetObjectItem(json, "provider");
         if (key && cJSON_IsString(key)) {
-            save_api_key(key->valuestring);
+            /* 通用 key */
+            nvs_handle_t nvs;
+            if (nvs_open("openclaw", NVS_READWRITE, &nvs) == ESP_OK) {
+                const char *key_name = "api_key";
+                if (provider && cJSON_IsNumber(provider)) {
+                    switch (provider->valueint) {
+                        case 1: key_name = "deepseek_key"; break;
+                        case 2: key_name = "qwen_key";     break;
+                        case 3: key_name = "opus_key";     break;
+                        case 4: key_name = "custom_key";   break;
+                    }
+                }
+                nvs_set_str(nvs, key_name, key->valuestring);
+                nvs_commit(nvs);
+                nvs_close(nvs);
+                ESP_LOGI(TAG, "✓ API Key 已保存 (%s)", key_name);
+            }
+        }
+        
+    } else if (strcmp(cmd_str, "model") == 0) {
+        /* 切换模型: {"cmd":"model","provider":0} 或 {"cmd":"model","provider":4,"endpoint":"...","model":"..."} */
+        cJSON *prov = cJSON_GetObjectItem(json, "provider");
+        cJSON *endpoint = cJSON_GetObjectItem(json, "endpoint");
+        cJSON *model = cJSON_GetObjectItem(json, "model");
+        
+        if (prov && cJSON_IsNumber(prov)) {
+            if (prov->valueint == 4 && endpoint && cJSON_IsString(endpoint)) {
+                /* 自定义 API */
+                llm_command_t llm_cmd = { .type = LLM_CMD_SET_ENDPOINT };
+                if (model && cJSON_IsString(model)) {
+                    snprintf(llm_cmd.user_message, sizeof(llm_cmd.user_message),
+                             "%s|%s", endpoint->valuestring, model->valuestring);
+                } else {
+                    strncpy(llm_cmd.user_message, endpoint->valuestring,
+                            sizeof(llm_cmd.user_message) - 1);
+                }
+                xQueueSend(g_llm_cmd_queue, &llm_cmd, pdMS_TO_TICKS(1000));
+                ESP_LOGI(TAG, "→ 切换到自定义 API: %s", llm_cmd.user_message);
+            } else {
+                /* 预置供应商 */
+                llm_command_t llm_cmd = { .type = LLM_CMD_SWITCH_MODEL };
+                if (model && cJSON_IsString(model)) {
+                    snprintf(llm_cmd.user_message, sizeof(llm_cmd.user_message),
+                             "%d:%s", prov->valueint, model->valuestring);
+                } else {
+                    snprintf(llm_cmd.user_message, sizeof(llm_cmd.user_message),
+                             "%d", prov->valueint);
+                }
+                xQueueSend(g_llm_cmd_queue, &llm_cmd, pdMS_TO_TICKS(1000));
+                ESP_LOGI(TAG, "→ 切换模型供应商: %d", prov->valueint);
+            }
+        }
+        
+    } else if (strcmp(cmd_str, "feishu") == 0) {
+        /* 配置飞书: {"cmd":"feishu","app_id":"cli_xxx","app_secret":"xxx"} */
+        cJSON *app_id = cJSON_GetObjectItem(json, "app_id");
+        cJSON *app_secret = cJSON_GetObjectItem(json, "app_secret");
+        
+        if (app_id && cJSON_IsString(app_id) && 
+            app_secret && cJSON_IsString(app_secret)) {
+            nvs_handle_t nvs;
+            if (nvs_open("openclaw", NVS_READWRITE, &nvs) == ESP_OK) {
+                nvs_set_str(nvs, "feishu_app_id", app_id->valuestring);
+                nvs_set_str(nvs, "feishu_app_secret", app_secret->valuestring);
+                nvs_commit(nvs);
+                nvs_close(nvs);
+                ESP_LOGI(TAG, "✓ 飞书凭证已保存，请重启设备以应用");
+            }
         }
         
     } else if (strcmp(cmd_str, "status") == 0) {
         /* 状态查询 */
         ESP_LOGI(TAG, "─── 设备状态 ───");
         ESP_LOGI(TAG, "  设备: " DEVICE_ID);
-        ESP_LOGI(TAG, "  固件: v1.0.0");
+        ESP_LOGI(TAG, "  固件: v1.1.0");
+        ESP_LOGI(TAG, "  模型: %s", llm_get_provider_name());
+        ESP_LOGI(TAG, "  飞书: %s", feishu_is_connected() ? "已连接" : "未配置");
         ESP_LOGI(TAG, "  FreeRTOS Tick: %lu", (unsigned long)xTaskGetTickCount());
         ESP_LOGI(TAG, "  Free Heap: %lu bytes", (unsigned long)esp_get_free_heap_size());
         ESP_LOGI(TAG, "  Min Free Heap: %lu bytes", (unsigned long)esp_get_minimum_free_heap_size());

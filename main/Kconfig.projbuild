@@ -1,64 +1,97 @@
 menu "Open CLAW Configuration"
 
-    config OPENCLAW_WIFI_SSID
-        string "WiFi SSID"
-        default "MyWiFi"
-        help
-            WiFi 网络名称
+    menu "WiFi Configuration"
+        config OPENCLAW_WIFI_SSID
+            string "WiFi SSID"
+            default "MyWiFi"
+            help
+                WiFi 网络名称
 
-    config OPENCLAW_WIFI_PASSWORD
-        string "WiFi Password"
-        default "password"
-        help
-            WiFi 密码
+        config OPENCLAW_WIFI_PASSWORD
+            string "WiFi Password"
+            default "password"
+            help
+                WiFi 密码
+    endmenu
 
-    config OPENCLAW_LLM_ENDPOINT
-        string "LLM API Endpoint"
-        default "https://api.openai.com"
-        help
-            大模型 API 地址（兼容 OpenAI 格式）
+    menu "LLM Configuration"
+        config OPENCLAW_LLM_ENDPOINT
+            string "Default LLM API Endpoint"
+            default "https://api.openai.com"
+            help
+                默认大模型 API 地址（兼容 OpenAI 格式）
+                可选:
+                - OpenAI:    https://api.openai.com
+                - DeepSeek:  https://api.deepseek.com
+                - Qwen:      https://dashscope.aliyuncs.com/compatible-mode/v1
+                - Claude:    https://api.anthropic.com
 
-    config OPENCLAW_LLM_MODEL
-        string "LLM Model Name"
-        default "gpt-4o-mini"
-        help
-            使用的模型名称
+        config OPENCLAW_LLM_MODEL
+            string "Default LLM Model Name"
+            default "gpt-4o-mini"
+            help
+                默认模型名称
+                可选:
+                - OpenAI:    gpt-4o, gpt-4o-mini, gpt-4-turbo
+                - DeepSeek:  deepseek-chat, deepseek-coder
+                - Qwen:      qwen-plus, qwen-max, qwen-turbo
+                - Claude:    claude-opus-4-20250514, claude-sonnet-4-20250514
 
-    config OPENCLAW_LLM_MAX_TOKENS
-        int "LLM Max Response Tokens"
-        default 512
-        help
-            最大响应 token 数
+        config OPENCLAW_LLM_MAX_TOKENS
+            int "LLM Max Response Tokens"
+            default 512
+            help
+                最大响应 token 数
 
-    config OPENCLAW_LLM_TEMPERATURE
-        string "LLM Temperature"
-        default "0.3"
-        help
-            模型温度参数
+        config OPENCLAW_LLM_TEMPERATURE
+            string "LLM Temperature"
+            default "0.3"
+            help
+                模型温度参数
+    endmenu
 
-    config OPENCLAW_MQTT_BROKER_URI
-        string "MQTT Broker URI"
-        default "mqtt://broker.emqx.io"
-        help
-            MQTT 服务器地址
+    menu "MQTT Configuration"
+        config OPENCLAW_MQTT_BROKER_URI
+            string "MQTT Broker URI"
+            default "mqtt://broker.emqx.io"
+            help
+                MQTT 服务器地址
 
-    config OPENCLAW_MQTT_TOPIC_CMD
-        string "MQTT Command Topic"
-        default "openclaw/+/cmd"
-        help
-            MQTT 命令订阅主题
+        config OPENCLAW_MQTT_TOPIC_CMD
+            string "MQTT Command Topic"
+            default "openclaw/+/cmd"
+            help
+                MQTT 命令订阅主题
 
-    config OPENCLAW_MQTT_TOPIC_STATUS
-        string "MQTT Status Topic"
-        default "openclaw/%s/status"
-        help
-            MQTT 状态发布主题 (%s 为设备 ID)
+        config OPENCLAW_MQTT_TOPIC_STATUS
+            string "MQTT Status Topic"
+            default "openclaw/%s/status"
+            help
+                MQTT 状态发布主题 (%s 为设备 ID)
+    endmenu
 
-    config OPENCLAW_GPIO_LED_PIN
-        int "Status LED GPIO Pin"
-        default 2
-        help
-            板载 LED 引脚
+    menu "Feishu (飞书) Configuration"
+        config OPENCLAW_FEISHU_ENABLE
+            bool "Enable Feishu Integration"
+            default y
+            help
+                启用飞书 Bot 集成，通过飞书远程控制设备
+                需要在飞书开放平台创建应用并获取 App ID / App Secret
+
+        config OPENCLAW_FEISHU_WEBHOOK_PORT
+            int "Feishu Webhook HTTP Port"
+            default 80
+            help
+                接收飞书事件回调的 HTTP 端口
+    endmenu
+
+    menu "GPIO Configuration"
+        config OPENCLAW_GPIO_LED_PIN
+            int "Status LED GPIO Pin"
+            default 2
+            help
+                板载 LED 引脚
+    endmenu
 
     config OPENCLAW_TASK_STACK_SIZE
         int "Default Task Stack Size (bytes)"

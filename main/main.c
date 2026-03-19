@@ -26,6 +26,7 @@
 #include "gpio_ctrl.h"
 #include "mqtt_bridge.h"
 #include "cmd_parser.h"
+#include "feishu_bridge.h"
 
 static const char *TAG = "openclaw-main";
 
@@ -41,6 +42,8 @@ QueueHandle_t g_llm_cmd_queue;      /* LLM → 命令解析 */
 QueueHandle_t g_gpio_cmd_queue;     /* 命令解析 → GPIO */
 QueueHandle_t g_mqtt_cmd_queue;     /* MQTT → 命令解析 */
 QueueHandle_t g_sensor_data_queue;  /* 传感器 → LLM/MQTT */
+QueueHandle_t g_feishu_cmd_queue;   /* 飞书消息 → 队列 */
+QueueHandle_t g_feishu_reply_queue; /* LLM 回复 → 飞书 */
 
 /* NVS 中 API Key 的互斥锁 */
 SemaphoreHandle_t g_nvs_mutex;
@@ -120,8 +123,8 @@ static void wifi_init_sta(void)
 void app_main(void)
 {
     ESP_LOGI(TAG, "╔══════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║     Open CLAW Firmware v1.0.0        ║");
-    ESP_LOGI(TAG, "║  FreeRTOS + LLM + GPIO Controller    ║");
+    ESP_LOGI(TAG, "║     Open CLAW Firmware v1.1.0        ║");
+    ESP_LOGI(TAG, "║  FreeRTOS + Multi-LLM + Feishu + GPIO║");
     ESP_LOGI(TAG, "╚══════════════════════════════════════╝");
 
     /* 1. 初始化 NVS (存储 API Key 等配置) */
@@ -138,10 +141,13 @@ void app_main(void)
     g_gpio_cmd_queue   = xQueueCreate(16, sizeof(gpio_command_t));
     g_mqtt_cmd_queue   = xQueueCreate(16, sizeof(mqtt_message_t));
     g_sensor_data_queue = xQueueCreate(8, sizeof(sensor_data_t));
+    g_feishu_cmd_queue = xQueueCreate(8, sizeof(feishu_msg_t));
+    g_feishu_reply_queue = xQueueCreate(8, sizeof(feishu_msg_t));
     g_nvs_mutex        = xSemaphoreCreateMutex();
 
     if (!g_llm_cmd_queue || !g_gpio_cmd_queue || !g_mqtt_cmd_queue ||
-        !g_sensor_data_queue || !g_nvs_mutex) {
+        !g_sensor_data_queue || !g_feishu_cmd_queue || !g_feishu_reply_queue ||
+        !g_nvs_mutex) {
         ESP_LOGE(TAG, "✗ 同步对象创建失败");
         return;
     }
@@ -186,6 +192,13 @@ void app_main(void)
         CONFIG_OPENCLAW_TASK_STACK_SIZE,
         NULL, 3, NULL, 1);
     ESP_LOGI(TAG, "  %s cmd_parser_task", result == pdPASS ? "✓" : "✗");
+
+    /* 6. 启动飞书桥接任务 */
+    result = xTaskCreatePinnedToCore(
+        feishu_bridge_task, "feishu_bridge",
+        CONFIG_OPENCLAW_TASK_STACK_SIZE * 2,  /* 飞书需要较大栈 (HTTP Server) */
+        NULL, 2, NULL, 0);
+    ESP_LOGI(TAG, "  %s feishu_bridge_task", result == pdPASS ? "✓" : "✗");
 
     ESP_LOGI(TAG, "═══════════════════════════════════════");
     ESP_LOGI(TAG, " Open CLAW 启动完成！等待指令...");
